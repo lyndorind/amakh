@@ -50,4 +50,4 @@ jobs:
       - name: Scan Python dependencies
         run: snyk test --file=requirements.txt --package-manager=pip
         env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+          SNYK_TOKEN: ${{ secrets.AMAKH }}
