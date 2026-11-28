@@ -28,7 +28,7 @@ jobs:
         run: ruff check .
       
       - name: Run tests with coverage
-        run: python -m pytest --cov=src --cov-report=xml --alluredir=allure-results
+        run: python -m pytest --cov=src --cov-report=term-missing --cov-report=xml --cov-fail-under=90 --alluredir=allure-results
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238  # v4.6.0
