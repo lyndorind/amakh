@@ -1,0 +1,120 @@
+name: Container image scan
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Docker Hub image tag, for example v1.2.3'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-image:
+    name: Select image to scan
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.resolve.outputs.image }}
+      tag: ${{ steps.resolve.outputs.tag }}
+
+    steps:
+      - name: Resolve image tag and digest
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$REQUESTED_TAG"
+          else
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')
+          fi
+
+          if [[ ! "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Invalid Docker image tag"
+            exit 1
+          fi
+
+          tagged_image="lyndorind/amakh:$tag"
+          docker pull --platform linux/amd64 "$tagged_image"
+          image=$(docker image inspect "$tagged_image" \
+            --format '{{index .RepoDigests 0}}')
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "Scanning $tagged_image ($image)" >> "$GITHUB_STEP_SUMMARY"
+
+  scan:
+    name: Scan with ${{ matrix.scanner }}
+    needs: resolve-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        scanner: [trivy, snyk, grype]
+
+    env:
+      IMAGE: ${{ needs.resolve-image.outputs.image }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Scan with Trivy
+        if: matrix.scanner == 'trivy'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          format: sarif
+          output: trivy.sarif
+          exit-code: '0'
+
+      - name: Set up Snyk CLI
+        if: matrix.scanner == 'snyk'
+        uses: snyk/actions/setup@master
+
+      - name: Scan with Snyk Container
+        if: matrix.scanner == 'snyk'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          status=0
+          snyk container test "$IMAGE" --sarif-file-output=snyk.sarif || status=$?
+          if [ "$status" -gt 1 ]; then
+            exit "$status"
+          fi
+          test -s snyk.sarif
+
+      - name: Scan with Grype
+        if: matrix.scanner == 'grype'
+        uses: anchore/scan-action@v6
+        with:
+          image: ${{ env.IMAGE }}
+          fail-build: false
+          output-format: sarif
+          output-file: grype.sarif
+
+      - name: Upload SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ matrix.scanner }}.sarif
+          category: container-${{ matrix.scanner }}-${{ github.event_name == 'schedule' && 'scheduled' || needs.resolve-image.outputs.tag }}
+
+      - name: Summarize scan results
+        env:
+          SCANNER: ${{ matrix.scanner }}
+          RELEASE_TAG: ${{ needs.resolve-image.outputs.tag }}
+        run: |
+          count=$(jq '[.runs[] | .results[]?] | length' "$SCANNER.sarif")
+          echo "Image: lyndorind/amakh:$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Scanner: $SCANNER — SARIF findings: $count" >> "$GITHUB_STEP_SUMMARY"
