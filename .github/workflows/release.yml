@@ -4,48 +4,93 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - '**.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.devcontainer/**'
-      - '.editorconfig'
+  workflow_dispatch:
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
 
-      - name: Set up  uv
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+
+    steps:
+      - name: Check out code and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read release version from CHANGELOG
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -nE 's/^##[[:space:]]+\[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n 1)
+
+          if [[ -z "$version" ]]; then
+            echo "::error::Expected a CHANGELOG heading such as ## [0.2.0]"
+            exit 1
+          fi
+
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            if [[ "$(git rev-list -n 1 "$tag")" == "$GITHUB_SHA" ]]; then
+              echo "Tag $tag already points to this commit. Continuing the release."
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Version $tag was already tagged on another commit. Skipping release."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "create_tag=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up uv
+        if: steps.version.outputs.publish == 'true'
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
 
       - name: Build package
+        if: steps.version.outputs.publish == 'true'
         run: uv build
 
-      - name: Generate Checksums
-        run: |
-          cd dist
-          sha256sum * > checksums.txt
+      - name: Generate checksums
+        if: steps.version.outputs.publish == 'true'
+        working-directory: dist
+        run: sha256sum -- *.whl *.tar.gz > checksums.txt
 
-      - name: Extract version from CHANGELOG
-        run: |
-          VERSION=$(grep -m 1 -oE '[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md)
-          echo "APP_VERSION=v$VERSION" >> $GITHUB_ENV
-
-      - name: Run Release Composite Action
+      - name: Run release composite action
+        if: steps.version.outputs.create_tag == 'true'
         uses: ./.github/actions/release-action
         with:
-          version: ${{ env.APP_VERSION }}
+          version: ${{ steps.version.outputs.tag }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload Release Assets
+      - name: Upload release assets
+        if: steps.version.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.APP_VERSION }}
-          files: |
-            dist/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          files: dist/*
+          fail_on_unmatched_files: true
+
+  publish-image:
+    name: Publish and sign Docker image
+    needs: release
+    if: needs.release.outputs.publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docker-release.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
