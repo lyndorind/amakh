@@ -41,13 +41,15 @@ def create_note(note: NoteCreate):
 
 @router.get("/{note_id}")
 def read_note(note_id: int):
-    with closing(connect_db()) as connection:
-        with closing(connection.cursor()) as cursor:
-            cursor.execute(
-                "SELECT id, body FROM notes WHERE id = %s",
-                (note_id,),
-            )
-            row = cursor.fetchone()
+    with (
+        closing(connect_db()) as connection,
+        closing(connection.cursor()) as cursor,
+    ):
+        cursor.execute(
+            "SELECT id, body FROM notes WHERE id = %s",
+            (note_id,),
+        )
+        row = cursor.fetchone()
 
     if row is None:
         raise HTTPException(status_code=404, detail="Note not found")
