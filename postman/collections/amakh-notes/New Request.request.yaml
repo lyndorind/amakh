@@ -1,0 +1,29 @@
+$kind: http-request
+url: http://127.0.0.1:8000/notes
+method: POST
+body:
+  type: json
+  content: '{"text": "Postman lab 7"}'
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Note created with status 201\", function () {\r
+
+      \    pm.response.to.have.status(201);\r
+
+      });\r
+
+      \r
+
+      pm.test(\"Created note has an ID and the submitted text\", function () {\r
+
+      \    const note = pm.response.json();\r
+
+      \    pm.expect(note.id).to.be.a(\"number\");\r
+
+      \    pm.expect(note.text).to.equal(\"Postman lab 7\");\r
+
+      \    pm.collectionVariables.set(\"note_id\", note.id);\r
+
+      });"
+    language: text/javascript
+order: 1000
