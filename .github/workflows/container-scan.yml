@@ -86,7 +86,7 @@ jobs:
       - name: Scan with Snyk Container
         if: matrix.scanner == 'snyk'
         env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+          SNYK_TOKEN: ${{ secrets.AMAKH }}
         run: |
           status=0
           snyk container test "$IMAGE" --sarif-file-output=snyk.sarif || status=$?
