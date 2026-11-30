@@ -104,6 +104,15 @@ jobs:
           output-format: sarif
           output-file: grype.sarif
 
+      - name: Remove missing severity scores from Snyk SARIF
+        if: matrix.scanner == 'snyk'
+        run: |
+          jq 'del(
+            .runs[].tool.driver.rules[]?.properties["security-severity"]
+            | select(. == null or . == "null")
+          )' snyk.sarif > snyk.cleaned.sarif
+          mv snyk.cleaned.sarif snyk.sarif
+
       - name: Upload SARIF to GitHub Code Scanning
         uses: github/codeql-action/upload-sarif@v4
         with:
