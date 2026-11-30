@@ -1,0 +1,28 @@
+name: PR container build
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    name: Build Docker image with temporary tag
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Build and verify Docker image
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          short_sha=$(git rev-parse --short HEAD)
+          image="amakh:pr-${PR_NUMBER}-${short_sha}"
+          docker build --tag "$image" .
+          docker image inspect "$image" --format 'Built image: {{index .RepoTags 0}}'
