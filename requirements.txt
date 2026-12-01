@@ -1,5 +1,5 @@
 ruff
-pytest==9.1.0
+pytest==9.2.0
 pytest-cov
 allure-pytest
 fastapi
