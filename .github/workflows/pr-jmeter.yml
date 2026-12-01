@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install JMeter
-        orking-directory: ${{ runner.temp }}
+        working-directory: ${{ runner.temp }}
         run: |
           base=https://archive.apache.org/dist/jmeter/binaries
           curl -fsSLO --retry 3 "$base/apache-jmeter-5.6.3.tgz"
