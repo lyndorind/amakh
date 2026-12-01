@@ -1,0 +1,81 @@
+name: PR JMeter
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  load-test:
+    name: Run JMeter load test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install JMeter
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://archive.apache.org/dist/jmeter/binaries
+          curl -fsSLO --retry 3 "$base/apache-jmeter-5.6.3.tgz"
+          curl -fsSLO --retry 3 "$base/apache-jmeter-5.6.3.tgz.sha512"
+          sha512sum -c apache-jmeter-5.6.3.tgz.sha512
+          tar -xzf apache-jmeter-5.6.3.tgz
+          echo "$RUNNER_TEMP/apache-jmeter-5.6.3/bin" >> "$GITHUB_PATH"
+
+      - name: Start API and PostgreSQL
+        run: |
+          mkdir -p .secrets results
+          openssl rand -hex 32 > .secrets/db_password
+          docker compose up -d --build --wait
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 \
+            http://127.0.0.1:8001/ > /dev/null
+
+      - name: Create the note used by the test plan
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8001/notes \
+            -H 'Content-Type: application/json' \
+            -d '{"text":"JMeter CI test"}' > results/note.json
+          jq -e '.id == 1' results/note.json
+
+      - name: Run JMeter and monitor containers
+        run: |
+          docker stats --format '{{.Name}} CPU={{.CPUPerc}} MEM={{.MemUsage}}' \
+            $(docker compose ps -q) > results/docker-stats.txt &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+
+          jmeter -n -t lab7/notes-load.jmx \
+            -Jjmeter.save.saveservice.output_format=csv \
+            -Jjmeter.save.saveservice.print_field_names=true \
+            -Jjmeter.save.saveservice.successful=true \
+            -l results/results.jtl -j results/jmeter.log
+
+      - name: Verify 50 successful requests
+        run: |
+          python3 - <<'PY'
+          import csv
+
+          with open("results/results.jtl", newline="", encoding="utf-8") as report:
+              samples = list(csv.DictReader(report))
+
+          failed = sum(row["success"].lower() != "true" for row in samples)
+          print(f"Requests: {len(samples)}, failed: {failed}")
+          if len(samples) != 50 or failed:
+              raise SystemExit(1)
+          PY
+
+      - name: Upload JMeter results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-load-test
+          path: results/
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v

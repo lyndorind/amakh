@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.141.1",
+    "pg8000>=1.31.7",
     "uvicorn>=0.53.0",
 ]
 

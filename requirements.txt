@@ -4,3 +4,4 @@ pytest-cov
 allure-pytest
 fastapi
 httpx
+pg8000==1.31.7

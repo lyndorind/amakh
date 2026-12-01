@@ -1,9 +1,11 @@
 from fastapi import FastAPI
 
+from .notes import router as notes_router
+
 app = FastAPI()
+app.include_router(notes_router)
 
 # API Routes
-
 
 @app.get("/")
 def read_root():

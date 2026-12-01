@@ -1,0 +1,140 @@
+name: PR container build
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    name: Build Docker image with temporary tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+
+    steps:
+      - name: Check out PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Build and verify Docker image
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          short_sha=$(git rev-parse --short HEAD)
+          image="amakh:pr-${PR_NUMBER}-${short_sha}"
+          docker build --tag "$image" .
+          docker image inspect "$image" --format 'Built image: {{index .RepoTags 0}}'
+          echo "LOCAL_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Publish PR image to GHCR
+        id: publish
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${LOCAL_IMAGE#*:}"
+          docker tag "$LOCAL_IMAGE" "$image"
+          docker push "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  integration-tests:
+    name: Run Postman integration tests
+    needs: build-image
+    if: needs.build-image.outputs.image != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: amakh
+          POSTGRES_USER: amakh
+          POSTGRES_PASSWORD: ci-test-password
+        options: >-
+          --health-cmd "pg_isready -U amakh -d amakh"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+
+      api:
+        image: ${{ needs.build-image.outputs.image }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          DB_HOST: db
+          DB_PASSWORD: ci-test-password
+        ports:
+          - "8000:8000"
+
+    steps:
+      - name: Check out PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Initialize notes table
+        env:
+          DB_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec -i "$DB_CONTAINER" \
+            psql -v ON_ERROR_STOP=1 -U amakh -d amakh < lab7/schema.sql
+
+      - name: Wait for FastAPI
+        run: |
+          curl --fail --silent --show-error \
+            --retry 15 --retry-all-errors --retry-delay 1 \
+            http://127.0.0.1:8000/
+
+      - name: Run Postman collection
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          npx --yes --package=postman-cli postman collection run \
+            ./postman/collections/amakh-notes 2>&1 | tee reports/postman.txt
+
+      - name: Create HTML report
+        if: always()
+        shell: python
+        run: |
+          import re
+          from html import escape
+          from pathlib import Path
+
+          reports = Path("reports")
+          reports.mkdir(exist_ok=True)
+          log = reports / "postman.txt"
+
+          if log.exists():
+              text = log.read_text(encoding="utf-8", errors="replace")
+              text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+          else:
+              text = "The Postman collection did not run. See the workflow logs."
+
+          report = (
+              '<!doctype html><html lang="en"><meta charset="utf-8">'
+              '<title>Postman integration tests</title>'
+              '<h1>Postman integration tests</h1>'
+              f'<pre>{escape(text)}</pre></html>'
+          )
+          (reports / "postman.html").write_text(report, encoding="utf-8")
+
+      - name: Upload HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postman-integration-report
+          path: reports/postman.html
+          if-no-files-found: error
