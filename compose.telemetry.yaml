@@ -1,0 +1,34 @@
+services:
+    grafana:
+        image: grafana/grafana:12.3.0
+        ports:
+            - "127.0.0.1:3000:3000"
+        volumes:
+            - grafana-data:/var/lib/grafana
+            - ./lab8/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+
+    loki:
+        image: grafana/loki:3.5.0
+        command: [ "-config.file=/etc/loki/loki.yaml" ]
+        volumes:
+            - loki-data:/loki
+            - ./lab8/loki/loki.yaml:/etc/loki/loki.yaml:ro
+
+    tempo:
+        image: grafana/tempo:2.8.2
+        command: [ "-config.file=/etc/tempo.yaml" ]
+        volumes:
+            - tempo-data:/var/tempo
+            - ./lab8/tempo/tempo.yaml:/etc/tempo.yaml:ro
+
+    prometheus:
+        image: prom/prometheus:v3.5.0
+        volumes:
+            - prometheus-data:/prometheus
+            - ./lab8/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+volumes:
+    grafana-data:
+    loki-data:
+    tempo-data:
+    prometheus-data:
