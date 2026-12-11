@@ -143,7 +143,7 @@ typing-inspection==0.4.4
     #   pydantic
 tzdata==2026.6
     # via python-dateutil
-uvicorn==0.53.0
+uvicorn==0.56.0
     # via my-rest-api
 wrapt==2.5.2
     # via opentelemetry-instrumentation
