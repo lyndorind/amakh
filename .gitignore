@@ -6,3 +6,5 @@ coverage.xml
 allure-results/
 __pycache__/
 .secrets/
+.pytest_cache/
+.ruff_cache/
