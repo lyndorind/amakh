@@ -1,0 +1,51 @@
+services:
+    grafana:
+        image: grafana/grafana:12.3.0
+        ports:
+            - "127.0.0.1:3000:3000"
+        volumes:
+            - grafana-data:/var/lib/grafana
+            - ./lab8/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+
+    loki:
+        image: grafana/loki:3.5.0
+        command: [ "-config.file=/etc/loki/loki.yaml" ]
+        volumes:
+            - loki-data:/loki
+            - ./lab8/loki/loki.yaml:/etc/loki/loki.yaml:ro
+
+    tempo:
+        image: grafana/tempo:2.8.2
+        command: [ "-config.file=/etc/tempo.yaml" ]
+        volumes:
+            - tempo-data:/var/tempo
+            - ./lab8/tempo/tempo.yaml:/etc/tempo.yaml:ro
+
+    prometheus:
+        image: prom/prometheus:v3.5.0
+        volumes:
+            - prometheus-data:/prometheus
+            - ./lab8/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+    otel-collector:
+        image: otel/opentelemetry-collector-contrib:latest
+        container_name: amakh-otel-collector
+        command: [ "--config=/etc/otelcol-contrib/config.yaml" ]
+        volumes:
+            - ./lab8/otel-collector/otel-collector-config.yml:/etc/otelcol-contrib/config.yaml:ro
+        ports:
+            - "4317:4317" # OTLP gRPC
+            - "4318:4318" # OTLP HTTP
+            - "8889:8889" # Prometheus metrics endpoint
+        depends_on:
+            - tempo
+            - loki
+            - prometheus
+        networks:
+            - default
+
+volumes:
+    grafana-data:
+    loki-data:
+    tempo-data:
+    prometheus-data:
