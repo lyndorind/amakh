@@ -1,37 +1,39 @@
 services:
-  db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: amakh
-      POSTGRES_USER: amakh
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
-    secrets:
-      - db_password
-    volumes:
-      - notes-data:/var/lib/postgresql/data
-      - ./lab7/schema.sql:/docker-entrypoint-initdb.d/01-notes.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U amakh -d amakh"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
+    db:
+        image: postgres:17-alpine
+        environment:
+            POSTGRES_DB: amakh
+            POSTGRES_USER: amakh
+            POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+        secrets:
+            - db_password
+        volumes:
+            - notes-data:/var/lib/postgresql/data
+            - ./lab7/schema.sql:/docker-entrypoint-initdb.d/01-notes.sql:ro
+        healthcheck:
+            test: [ "CMD-SHELL", "pg_isready -U amakh -d amakh" ]
+            interval: 3s
+            timeout: 3s
+            retries: 20
 
-  api:
-    build: .
-    ports:
-      - "127.0.0.1:8001:8000"
-    environment:
-      DB_HOST: db
-      DB_PASSWORD_FILE: /run/secrets/db_password
-    secrets:
-      - db_password
-    depends_on:
-      db:
-        condition: service_healthy
+    api:
+        build: .
+        ports:
+            - "127.0.0.1:8001:8000"
+        environment:
+            DB_HOST: db
+            DB_PASSWORD_FILE: /run/secrets/db_password
+            OTEL_SERVICE_NAME: amakh-api
+            OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+        secrets:
+            - db_password
+        depends_on:
+            db:
+                condition: service_healthy
 
 volumes:
-  notes-data:
+    notes-data:
 
 secrets:
-  db_password:
-    file: ./.secrets/db_password
+    db_password:
+        file: ./.secrets/db_password

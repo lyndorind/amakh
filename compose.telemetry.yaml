@@ -27,6 +27,23 @@ services:
             - prometheus-data:/prometheus
             - ./lab8/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
 
+    otel-collector:
+        image: otel/opentelemetry-collector-contrib:latest
+        container_name: amakh-otel-collector
+        command: [ "--config=/etc/otelcol-contrib/config.yaml" ]
+        volumes:
+            - ./lab8/otel-collector/otel-collector-config.yml:/etc/otelcol-contrib/config.yaml:ro
+        ports:
+            - "4317:4317" # OTLP gRPC
+            - "4318:4318" # OTLP HTTP
+            - "8889:8889" # Prometheus metrics endpoint
+        depends_on:
+            - tempo
+            - loki
+            - prometheus
+        networks:
+            - default
+
 volumes:
     grafana-data:
     loki-data:
