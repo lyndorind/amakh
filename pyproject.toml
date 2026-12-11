@@ -32,6 +32,6 @@ dev = [
     "pytest",
     "pytest-cov",
     "ruff",
-    "httpx>=0.29.0",
+    "httpx2",
     "allure-pytest>=2.16.2",
 ]
