@@ -93,7 +93,7 @@ packaging==26.4
     # via
     #   opentelemetry-instrumentation
     #   pytest
-pg8000==1.31.7
+pg8000==1.31.8
     # via my-rest-api
 pluggy==1.7.0
     # via
