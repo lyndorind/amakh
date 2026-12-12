@@ -4,7 +4,7 @@
 allure-pytest==2.16.2
 allure-python-commons==2.16.2
     # via allure-pytest
-annotated-doc==0.0.5
+annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.8.0
     # via pydantic
